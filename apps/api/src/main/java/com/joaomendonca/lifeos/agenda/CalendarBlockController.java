@@ -52,10 +52,31 @@ public class CalendarBlockController {
   Response update(@PathVariable UUID id, @Valid @RequestBody Request request) {
     validatePeriod(request.startAt(), request.endAt());
     var entity = blocks.findById(id).orElseThrow(() -> new IllegalArgumentException("Bloco de agenda não encontrado."));
+    detachIfMovedToAnotherDay(entity, request.startAt());
     apply(entity, request);
     entity = blocks.save(entity);
     sync.fromBlock(entity);
     return map(entity);
+  }
+
+  /**
+   * Moving a generated occurrence to a different day (drag-and-drop or editing its start date)
+   * must not leave it tied to the routine: otherwise the vacated day looks empty on the next
+   * agenda load and the generator recreates an occurrence there, duplicating the block.
+   */
+  private void detachIfMovedToAnotherDay(CalendarBlockEntity entity, Instant newStartAt) {
+    if (entity.getRecurringRoutineId() == null) return;
+    var zone = ZoneId.systemDefault();
+    var oldDate = LocalDate.ofInstant(entity.getStartAt(), zone);
+    var newDate = LocalDate.ofInstant(newStartAt, zone);
+    if (oldDate.equals(newDate)) return;
+    if (!exceptions.existsByRecurringRoutineIdAndOccurrenceDate(entity.getRecurringRoutineId(), oldDate)) {
+      var exception = new RecurringRoutineExceptionEntity();
+      exception.setRecurringRoutineId(entity.getRecurringRoutineId());
+      exception.setOccurrenceDate(oldDate);
+      exceptions.save(exception);
+    }
+    entity.setRecurringRoutineId(null);
   }
 
   @PatchMapping("/{id}/complete")
