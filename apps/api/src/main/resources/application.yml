@@ -2,7 +2,7 @@ spring:
   application:
     name: lifeos-api
   datasource:
-    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/lifeos}
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5433/lifeos}
     username: ${DATABASE_USER:lifeos}
     password: ${DATABASE_PASSWORD:lifeos}
   jpa:

@@ -33,8 +33,8 @@ podman compose up --build
 Acessos:
 
 - Web: `http://localhost:3000`
-- API: `http://localhost:8081/api/v1`
-- Health: `http://localhost:8081/actuator/health`
+- API: `http://localhost:8082/api/v1`
+- Health: `http://localhost:8082/actuator/health`
 - Second Brain: `http://localhost:3000/brain`
 
 As portas externas podem ser alteradas no `.env` (`API_PORT`, `WEB_PORT` e `POSTGRES_PORT`) caso alguma já esteja em uso por outro projeto na sua máquina — as portas internas dos containers não mudam, então a comunicação entre eles continua funcionando normalmente.
