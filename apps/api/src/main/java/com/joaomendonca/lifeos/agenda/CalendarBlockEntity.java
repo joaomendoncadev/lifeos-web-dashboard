@@ -19,6 +19,7 @@ public class CalendarBlockEntity {
   @Column(nullable = false) private Instant endAt;
   private UUID taskId;
   private UUID projectId;
+  private UUID recurringRoutineId;
   @Column(nullable = false) private Boolean completed = false;
   @Column(nullable = false, updatable = false) private Instant createdAt = Instant.now();
   @Column(nullable = false) private Instant updatedAt = Instant.now();

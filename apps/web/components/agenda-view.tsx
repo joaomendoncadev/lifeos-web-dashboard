@@ -1,9 +1,9 @@
 "use client";
 
-import { CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, GripVertical, Trash2 } from "lucide-react";
+import { CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, GripVertical, Repeat, Trash2 } from "lucide-react";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lifeosApi } from "@/lib/api";
-import { CalendarBlock, CalendarBlockDomain, CalendarBlockInput, CalendarBlockType, Task } from "@/lib/types";
+import { CalendarBlock, CalendarBlockDomain, CalendarBlockInput, CalendarBlockType, RecurringRoutineDay, Task } from "@/lib/types";
 import { PageHeader } from "./page-header";
 import { SyncState } from "./sync-state";
 import { Skeleton } from "./skeleton";
@@ -13,6 +13,11 @@ import { useToast } from "./toast-provider";
 
 const typeLabels: Record<CalendarBlockType,string> = {FOCUS:"Foco",MEETING:"Reunião",PERSONAL:"Pessoal",ROUTINE:"Rotina",BREAK:"Pausa"};
 const domainLabels: Record<CalendarBlockDomain,string> = {TRABALHO:"Trabalho",SAUDE:"Saúde",ESTUDO:"Estudo",SOCIAL:"Social",DESCANSO:"Descanso",PESSOAL:"Pessoal"};
+const dayOptions: { value: RecurringRoutineDay; label: string }[] = [
+  { value: "MONDAY", label: "Seg" }, { value: "TUESDAY", label: "Ter" }, { value: "WEDNESDAY", label: "Qua" },
+  { value: "THURSDAY", label: "Qui" }, { value: "FRIDAY", label: "Sex" }, { value: "SATURDAY", label: "Sáb" }, { value: "SUNDAY", label: "Dom" },
+];
+const pad2=(n:number)=>String(n).padStart(2,"0");
 const startOfWeek=(date:Date)=>{const d=new Date(date);const day=(d.getDay()+6)%7;d.setDate(d.getDate()-day);d.setHours(0,0,0,0);return d;};
 const isoLocal=(date:Date)=>{const offset=date.getTimezoneOffset();return new Date(date.getTime()-offset*60000).toISOString().slice(0,16);};
 const dayKey=(value:string|Date)=>{const d=new Date(value);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
@@ -69,6 +74,8 @@ export function AgendaView(){
   const [startAt,setStartAt]=useState(()=>isoLocal(new Date(Date.now()+3600000)));
   const [endAt,setEndAt]=useState(()=>isoLocal(new Date(Date.now()+7200000)));
   const [dropHint,setDropHint]=useState<string | null>(null);
+  const [repeat,setRepeat]=useState(false);
+  const [repeatDays,setRepeatDays]=useState<Set<RecurringRoutineDay>>(new Set());
   const [editingBlock,setEditingBlock]=useState<CalendarBlock | null>(null);
   const [form,setForm]=useState<BlockForm>(emptyForm);
   const [saving,setSaving]=useState(false);
@@ -101,7 +108,25 @@ export function AgendaView(){
   const scheduledTaskIds = useMemo(() => new Set(blocks.map(b => b.taskId).filter(Boolean) as string[]), [blocks]);
   const unscheduledTasks = useMemo(() => tasks.filter(t => t.status !== "Concluída" && !scheduledTaskIds.has(t.id)), [tasks, scheduledTaskIds]);
 
-  async function create(){if(!title.trim())return;setMessage(undefined);try{const input:CalendarBlockInput={title:title.trim(),description:"",blockType:type,domain,startAt:new Date(startAt).toISOString(),endAt:new Date(endAt).toISOString(),taskId:null,projectId:null,completed:false};await lifeosApi.createCalendarBlock(input);setTitle("");await load();}catch(e){setMessage(e instanceof Error?e.message:"Falha ao criar bloco.");}}
+  async function create(){
+    if(!title.trim())return;
+    setMessage(undefined);
+    try{
+      if (repeat && repeatDays.size > 0) {
+        const start = new Date(startAt); const end = new Date(endAt);
+        await lifeosApi.createRecurringRoutine({
+          title: title.trim(), description: "", blockType: type, domain, daysOfWeek: Array.from(repeatDays),
+          startTime: `${pad2(start.getHours())}:${pad2(start.getMinutes())}:00`, endTime: `${pad2(end.getHours())}:${pad2(end.getMinutes())}:00`,
+          startDate: `${start.getFullYear()}-${pad2(start.getMonth()+1)}-${pad2(start.getDate())}`,
+        });
+      } else {
+        const input:CalendarBlockInput={title:title.trim(),description:"",blockType:type,domain,startAt:new Date(startAt).toISOString(),endAt:new Date(endAt).toISOString(),taskId:null,projectId:null,completed:false};
+        await lifeosApi.createCalendarBlock(input);
+      }
+      setTitle("");setRepeat(false);setRepeatDays(new Set());
+      await load();
+    }catch(e){setMessage(e instanceof Error?e.message:"Falha ao criar bloco.");}
+  }
   async function toggle(block:CalendarBlock){await lifeosApi.completeCalendarBlock(block.id,!block.completed);await load();}
   const move=(delta:number)=>setAnchor(prev=>{const d=new Date(prev);d.setDate(d.getDate()+delta*7);return d;});
 
@@ -137,6 +162,18 @@ export function AgendaView(){
       notify("Bloco excluído.");
       await load();
     } catch (e) { notify(e instanceof Error ? e.message : "Falha ao excluir o bloco.", "error"); }
+    finally { setSaving(false); }
+  }
+
+  async function stopRecurrence() {
+    if (!editingBlock?.recurringRoutineId) return;
+    setSaving(true);
+    try {
+      await lifeosApi.deleteRecurringRoutine(editingBlock.recurringRoutineId);
+      setEditingBlock(null);
+      notify("Rotina não vai mais se repetir.");
+      await load();
+    } catch (e) { notify(e instanceof Error ? e.message : "Falha ao parar a rotina.", "error"); }
     finally { setSaving(false); }
   }
 
@@ -185,6 +222,11 @@ export function AgendaView(){
     <section className="panel agenda-toolbar">
       <div className="week-navigation"><button onClick={()=>move(-1)}><ChevronLeft size={17}/></button><strong>{days[0].toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})} — {days[6].toLocaleDateString("pt-BR",{day:"2-digit",month:"short",year:"numeric"})}</strong><button onClick={()=>move(1)}><ChevronRight size={17}/></button><button onClick={()=>setAnchor(startOfWeek(new Date()))}>Hoje</button></div>
       <div className="agenda-create"><CalendarPlus size={18}/><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Novo bloco de tempo"/><select value={type} onChange={e=>setType(e.target.value as CalendarBlockType)}>{Object.entries(typeLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select><select value={domain} onChange={e=>setDomain(e.target.value as CalendarBlockDomain)}>{Object.entries(domainLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select><input type="datetime-local" value={startAt} onChange={e=>setStartAt(e.target.value)}/><input type="datetime-local" value={endAt} onChange={e=>setEndAt(e.target.value)}/><button onClick={create}>Adicionar</button></div>
+      <div className="agenda-repeat">
+        <label className="settings-check compact"><input type="checkbox" checked={repeat} onChange={e=>setRepeat(e.target.checked)}/><span><Repeat size={14}/> Repetir semanalmente</span></label>
+        {repeat ? <div className="repeat-days">{dayOptions.map(d => <button type="button" key={d.value} className={repeatDays.has(d.value) ? "selected" : ""}
+          onClick={()=>setRepeatDays(prev=>{const next=new Set(prev); if(next.has(d.value)) next.delete(d.value); else next.add(d.value); return next;})}>{d.label}</button>)}</div> : null}
+      </div>
     </section>
 
     <div className="agenda-layout">
@@ -262,6 +304,7 @@ export function AgendaView(){
         </div>
         <label className="settings-check"><input type="checkbox" checked={form.completed} onChange={e=>setForm({...form,completed:e.target.checked})}/><span><strong>Concluído</strong><small>Marque quando esse bloco já foi realizado.</small></span></label>
         {editingBlock?.taskId ? <div className="drawer-tip"><strong>Vinculado a uma tarefa</strong><span>Concluir esse bloco também conclui a tarefa correspondente.</span></div> : null}
+        {editingBlock?.recurringRoutineId ? <div className="drawer-tip"><strong>Parte de uma rotina recorrente</strong><span>Editar aqui altera só esta ocorrência.</span><button type="button" className="secondary-button" onClick={()=>void stopRecurrence()} disabled={saving}>Parar de repetir esta rotina</button></div> : null}
       </form>
     </EntityDrawer>
     <ConfirmDialog open={Boolean(deleteTarget)} title="Excluir bloco?" description={`"${deleteTarget?.title ?? ""}" será removido permanentemente da agenda.`} onCancel={() => setDeleteTarget(null)} onConfirm={() => void removeBlock()} busy={saving}/>

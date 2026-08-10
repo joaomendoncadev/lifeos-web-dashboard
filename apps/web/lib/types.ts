@@ -145,10 +145,41 @@ export type CalendarBlock = {
   endAt: string;
   taskId?: string | null;
   projectId?: string | null;
+  recurringRoutineId?: string | null;
   completed: boolean;
 };
 
-export type CalendarBlockInput = Omit<CalendarBlock, "id">;
+export type CalendarBlockInput = Omit<CalendarBlock, "id" | "recurringRoutineId">;
+
+export type RecurringRoutineDay = "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY";
+
+export type RecurringRoutine = {
+  id: string;
+  title: string;
+  description: string;
+  blockType: CalendarBlockType;
+  domain: CalendarBlockDomain;
+  daysOfWeek: RecurringRoutineDay[];
+  startTime: string;
+  endTime: string;
+  startDate: string;
+  endDate?: string | null;
+  taskId?: string | null;
+  active: boolean;
+};
+
+export type RecurringRoutineInput = {
+  title: string;
+  description?: string;
+  blockType: CalendarBlockType;
+  domain: CalendarBlockDomain;
+  daysOfWeek: RecurringRoutineDay[];
+  startTime: string;
+  endTime: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  taskId?: string | null;
+};
 
 export type WeeklyReview = {
   id?: string | null;

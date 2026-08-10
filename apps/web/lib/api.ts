@@ -1,4 +1,4 @@
-import { ApiResult, Area, CalendarBlock, CalendarBlockInput, DashboardSummary, DailyReview, FocusSession, Goal, GoalInput, Habit, HabitInput, Note, NoteInput, Project, ProjectInput, WorkspaceTemplate, Tag, Task, TaskInput, TaskStatus, WeeklyReview, Trip, TripInput, TripDetails, ItineraryItem, Reservation, TravelDocument, TripChecklistItem, TripExpense, TodayHub, SearchResponse, TimelineItem, WorkspaceInsights, CompactNote, IntelligenceOverview, WorkspaceHealth, WorkspaceDetail, WorkspaceChecklistItem, WorkspaceAttachment } from "./types";
+import { ApiResult, Area, CalendarBlock, CalendarBlockInput, DashboardSummary, DailyReview, FocusSession, Goal, GoalInput, Habit, HabitInput, Note, NoteInput, Project, ProjectInput, WorkspaceTemplate, Tag, Task, TaskInput, TaskStatus, WeeklyReview, Trip, TripInput, TripDetails, ItineraryItem, Reservation, TravelDocument, TripChecklistItem, TripExpense, TodayHub, SearchResponse, TimelineItem, WorkspaceInsights, CompactNote, IntelligenceOverview, WorkspaceHealth, WorkspaceDetail, WorkspaceChecklistItem, WorkspaceAttachment, RecurringRoutine, RecurringRoutineInput } from "./types";
 
 // Resolvida no navegador a partir do host usado para acessar a página, em vez de fixa
 // em "localhost" — assim o mesmo build funciona local, na rede local ou via Tailscale,
@@ -80,6 +80,9 @@ export const lifeosApi = {
   updateCalendarBlock: (id: string, input: CalendarBlockInput) => result(fetch(`${API_URL}/calendar-blocks/${id}`, { method: "PUT", headers: json, body: JSON.stringify(input) }).then((r) => parse<CalendarBlock>(r))),
   completeCalendarBlock: (id: string, completed: boolean) => result(fetch(`${API_URL}/calendar-blocks/${id}/complete`, { method: "PATCH", headers: json, body: JSON.stringify({ completed }) }).then((r) => parse<CalendarBlock>(r))),
   deleteCalendarBlock: (id: string) => fetch(`${API_URL}/calendar-blocks/${id}`, { method: "DELETE" }).then((r) => parse<void>(r)),
+  recurringRoutines: () => result(fetch(`${API_URL}/recurring-routines`, { cache: "no-store" }).then((r) => parse<RecurringRoutine[]>(r))),
+  createRecurringRoutine: (input: RecurringRoutineInput) => result(fetch(`${API_URL}/recurring-routines`, { method: "POST", headers: json, body: JSON.stringify(input) }).then((r) => parse<RecurringRoutine>(r))),
+  deleteRecurringRoutine: (id: string) => fetch(`${API_URL}/recurring-routines/${id}`, { method: "DELETE" }).then((r) => parse<void>(r)),
   weeklyReviewCurrent: () => result(fetch(`${API_URL}/weekly-reviews/current`, { cache: "no-store" }).then((r) => parse<WeeklyReview | null>(r))),
   saveWeeklyReviewCurrent: (input: WeeklyReview) => result(fetch(`${API_URL}/weekly-reviews/current`, { method: "PUT", headers: json, body: JSON.stringify(input) }).then((r) => parse<WeeklyReview>(r))),
   notes: (query = "", archived = false) => result(fetch(`${API_URL}/notes?query=${encodeURIComponent(query)}&archived=${archived}`, { cache: "no-store" }).then((r) => parse<Note[]>(r))),

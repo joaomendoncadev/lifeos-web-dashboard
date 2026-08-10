@@ -13,9 +13,11 @@ import org.springframework.web.bind.annotation.*;
 public class CalendarBlockController {
   private final CalendarBlockRepository blocks;
   private final AgendaSyncService sync;
+  private final RecurringRoutineGenerationService generation;
+  private final RecurringRoutineExceptionRepository exceptions;
 
-  public CalendarBlockController(CalendarBlockRepository blocks, AgendaSyncService sync) {
-    this.blocks = blocks; this.sync = sync;
+  public CalendarBlockController(CalendarBlockRepository blocks, AgendaSyncService sync, RecurringRoutineGenerationService generation, RecurringRoutineExceptionRepository exceptions) {
+    this.blocks = blocks; this.sync = sync; this.generation = generation; this.exceptions = exceptions;
   }
 
   record Request(@NotBlank @Size(max=240) String title, @Size(max=4000) String description,
@@ -23,12 +25,14 @@ public class CalendarBlockController {
       @Pattern(regexp="TRABALHO|SAUDE|ESTUDO|SOCIAL|DESCANSO|PESSOAL") String domain,
       @NotNull Instant startAt, @NotNull Instant endAt, UUID taskId, UUID projectId, Boolean completed) {}
   record Response(String id, String title, String description, String blockType, String domain, Instant startAt, Instant endAt,
-      String taskId, String projectId, boolean completed) {}
+      String taskId, String projectId, String recurringRoutineId, boolean completed) {}
 
   @GetMapping
+  @Transactional
   List<Response> list(@RequestParam(required=false) Instant from, @RequestParam(required=false) Instant to) {
     Instant start = from == null ? LocalDate.now().minusDays(7).atStartOfDay(ZoneId.systemDefault()).toInstant() : from;
     Instant end = to == null ? LocalDate.now().plusDays(30).atStartOfDay(ZoneId.systemDefault()).toInstant() : to;
+    generation.ensureOccurrences(LocalDate.ofInstant(start, ZoneId.systemDefault()), LocalDate.ofInstant(end, ZoneId.systemDefault()));
     return blocks.findByStartAtGreaterThanEqualAndStartAtLessThanOrderByStartAtAsc(start, end).stream().map(this::map).toList();
   }
 
@@ -65,7 +69,20 @@ public class CalendarBlockController {
   }
 
   @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
-  void delete(@PathVariable UUID id) { if (!blocks.existsById(id)) throw new IllegalArgumentException("Bloco de agenda não encontrado."); blocks.deleteById(id); }
+  @Transactional
+  void delete(@PathVariable UUID id) {
+    var entity = blocks.findById(id).orElseThrow(() -> new IllegalArgumentException("Bloco de agenda não encontrado."));
+    if (entity.getRecurringRoutineId() != null) {
+      var date = LocalDate.ofInstant(entity.getStartAt(), ZoneId.systemDefault());
+      if (!exceptions.existsByRecurringRoutineIdAndOccurrenceDate(entity.getRecurringRoutineId(), date)) {
+        var exception = new RecurringRoutineExceptionEntity();
+        exception.setRecurringRoutineId(entity.getRecurringRoutineId());
+        exception.setOccurrenceDate(date);
+        exceptions.save(exception);
+      }
+    }
+    blocks.deleteById(id);
+  }
 
   private void validatePeriod(Instant start, Instant end) { if (!end.isAfter(start)) throw new IllegalArgumentException("O fim deve ser posterior ao início."); }
   private void apply(CalendarBlockEntity e, Request r) {
@@ -75,5 +92,5 @@ public class CalendarBlockController {
     e.setTaskId(r.taskId()); e.setProjectId(r.projectId()); if (r.completed() != null) e.setCompleted(r.completed());
   }
 
-  private Response map(CalendarBlockEntity e) { return new Response(e.getId().toString(), e.getTitle(), e.getDescription(), e.getBlockType(), e.getDomain(), e.getStartAt(), e.getEndAt(), e.getTaskId()==null?null:e.getTaskId().toString(), e.getProjectId()==null?null:e.getProjectId().toString(), e.getCompleted()); }
+  private Response map(CalendarBlockEntity e) { return new Response(e.getId().toString(), e.getTitle(), e.getDescription(), e.getBlockType(), e.getDomain(), e.getStartAt(), e.getEndAt(), e.getTaskId()==null?null:e.getTaskId().toString(), e.getProjectId()==null?null:e.getProjectId().toString(), e.getRecurringRoutineId()==null?null:e.getRecurringRoutineId().toString(), e.getCompleted()); }
 }
