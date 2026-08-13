@@ -1,9 +1,9 @@
 "use client";
 
-import { CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, GripVertical, Repeat, Trash2 } from "lucide-react";
+import { CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, Repeat, Trash2 } from "lucide-react";
 import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lifeosApi } from "@/lib/api";
-import { CalendarBlock, CalendarBlockDomain, CalendarBlockInput, CalendarBlockType, RecurringRoutineDay, Task } from "@/lib/types";
+import { CalendarBlock, CalendarBlockDomain, CalendarBlockInput, CalendarBlockType, RecurringRoutineDay } from "@/lib/types";
 import { PageHeader } from "./page-header";
 import { SyncState } from "./sync-state";
 import { Skeleton } from "./skeleton";
@@ -57,7 +57,7 @@ function layoutDay(dayBlocks: CalendarBlock[]): Positioned[] {
   });
 }
 
-type DragPayload = { kind: "block" | "task"; id: string };
+type DragPayload = { kind: "block"; id: string };
 type BlockForm = { title: string; description: string; blockType: CalendarBlockType; domain: CalendarBlockDomain; startAt: string; endAt: string; completed: boolean };
 
 const emptyForm: BlockForm = { title: "", description: "", blockType: "FOCUS", domain: "PESSOAL", startAt: isoLocal(new Date(Date.now()+3600000)), endAt: isoLocal(new Date(Date.now()+7200000)), completed: false };
@@ -65,7 +65,6 @@ const emptyForm: BlockForm = { title: "", description: "", blockType: "FOCUS", d
 export function AgendaView(){
   const [anchor,setAnchor]=useState(()=>startOfWeek(new Date()));
   const [blocks,setBlocks]=useState<CalendarBlock[]>([]);
-  const [tasks,setTasks]=useState<Task[]>([]);
   const [loading,setLoading]=useState(true);
   const [message,setMessage]=useState<string>();
   const [title,setTitle]=useState("");
@@ -91,9 +90,8 @@ export function AgendaView(){
     setLoading(true);setMessage(undefined);
     try{
       const from=anchor.toISOString();const to=new Date(anchor.getTime()+7*86400000).toISOString();
-      const [blockResult, taskResult] = await Promise.all([lifeosApi.calendarBlocks(from,to), lifeosApi.tasks()]);
+      const blockResult = await lifeosApi.calendarBlocks(from,to);
       setBlocks(blockResult.data);
-      setTasks(taskResult.data);
     }catch(e){setMessage(e instanceof Error?e.message:"Falha ao carregar agenda.");}
     finally{setLoading(false);}
   },[anchor]);
@@ -104,9 +102,6 @@ export function AgendaView(){
     scrollRef.current.scrollTop = Math.max(0, 6 * ROW_HEIGHT - 40);
     scrolledOnce.current = true;
   }, [loading]);
-
-  const scheduledTaskIds = useMemo(() => new Set(blocks.map(b => b.taskId).filter(Boolean) as string[]), [blocks]);
-  const unscheduledTasks = useMemo(() => tasks.filter(t => t.status !== "Concluída" && !scheduledTaskIds.has(t.id)), [tasks, scheduledTaskIds]);
 
   async function create(){
     if(!title.trim())return;
@@ -187,15 +182,6 @@ export function AgendaView(){
     } catch (e) { setMessage(e instanceof Error ? e.message : "Falha ao mover o bloco."); }
   }
 
-  async function scheduleTask(task: Task, day: Date, minutes: number) {
-    const start = dateAtMinutes(day, minutes);
-    const end = new Date(start.getTime() + task.durationMinutes * 60000);
-    try {
-      await lifeosApi.createCalendarBlock({ title: task.title, description: "", blockType: "FOCUS", domain: "PESSOAL", startAt: start.toISOString(), endAt: end.toISOString(), taskId: task.id, projectId: task.projectId ?? null, completed: false });
-      await load();
-    } catch (e) { setMessage(e instanceof Error ? e.message : "Falha ao agendar a tarefa."); }
-  }
-
   function handleDrop(event: DragEvent<HTMLDivElement>, day: Date) {
     event.preventDefault();
     setDropHint(null);
@@ -207,13 +193,8 @@ export function AgendaView(){
     const offsetY = event.clientY - rect.top;
     const rawMinutes = (offsetY / ROW_HEIGHT) * 60;
     const snapped = Math.max(0, Math.min(DAY_MINUTES - SNAP_MINUTES, Math.round(rawMinutes / SNAP_MINUTES) * SNAP_MINUTES));
-    if (payload.kind === "block") {
-      const block = blocks.find(b => b.id === payload.id);
-      if (block) void moveBlock(block, day, snapped);
-    } else {
-      const task = unscheduledTasks.find(t => t.id === payload.id);
-      if (task) void scheduleTask(task, day, snapped);
-    }
+    const block = blocks.find(b => b.id === payload.id);
+    if (block) void moveBlock(block, day, snapped);
   }
 
   return <main className="main-content">
@@ -229,8 +210,7 @@ export function AgendaView(){
       </div>
     </section>
 
-    <div className="agenda-layout">
-      <div className="timeline-column">
+    <div className="timeline-column">
         <div className="timeline-header" style={{ gridTemplateColumns: `52px repeat(7, minmax(150px, 1fr))` }}>
           <div/>
           {days.map(day => <div key={dayKey(day)} className={`timeline-header-cell ${dayKey(day) === todayKey ? "today" : ""}`}><span>{day.toLocaleDateString("pt-BR",{weekday:"short"})}</span><strong>{day.getDate()}</strong></div>)}
@@ -275,20 +255,6 @@ export function AgendaView(){
           })}
         </div>
         </div>
-      </div>
-
-      <aside className="panel agenda-unscheduled">
-        <header><span className="eyebrow small">Não agendadas</span><h3>Arraste para um horário</h3></header>
-        <div className="unscheduled-list">
-          {loading ? Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} height={54} radius="11px"/>) : unscheduledTasks.length === 0
-            ? <p className="muted">Todas as tarefas ativas já estão na agenda.</p>
-            : unscheduledTasks.map(task => <div className="unscheduled-task" key={task.id} draggable
-                onDragStart={event => event.dataTransfer.setData("text/plain", JSON.stringify({ kind: "task", id: task.id }))}>
-                <GripVertical size={14}/>
-                <div><strong>{task.title}</strong><span>{task.project} · {task.duration}</span></div>
-              </div>)}
-        </div>
-      </aside>
     </div>
 
     <EntityDrawer open={Boolean(editingBlock)} onClose={() => setEditingBlock(null)} eyebrow="Editar bloco" title={editingBlock?.title || "Bloco de agenda"}
