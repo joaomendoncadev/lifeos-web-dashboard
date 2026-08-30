@@ -1,0 +1,92 @@
+# =============================================================================
+# WECTI - stack completa em containers (banco + API + site)
+#
+#   docker compose up -d --build
+#
+#   site .............. http://localhost:5173
+#   API ............... http://localhost:8080  (health: /health, docs: /docs)
+#   MySQL (opcional) .. localhost:3307         (para DBeaver/Workbench)
+#
+# Os valores sensiveis (DB_PASSWORD, JWT_SECRET) vem do arquivo .env ao lado
+# deste compose - copie de .env.example. Os defaults abaixo existem so para o
+# ambiente local subir sem configuracao nenhuma; NAO use em producao.
+# =============================================================================
+name: wecti
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: wecti-db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-wecti}
+      MYSQL_USER: ${DB_USER:-wecti}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-wecti}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
+      TZ: America/Sao_Paulo
+    ports:
+      # Porta 3307 no host (e nao 3306) para nao brigar com um MySQL ja
+      # instalado na maquina - e a mesma porta que o application-dev.yml usa.
+      - "${DB_PORT_HOST:-3307}:3306"
+    volumes:
+      - wecti-db-data:/var/lib/mysql
+    healthcheck:
+      # A API so comeca a subir depois que este teste passa: o Flyway roda no
+      # boot e falharia se o MySQL ainda estivesse inicializando.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u $$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
+  api:
+    build:
+      context: ./backend
+    image: wecti-api:local
+    container_name: wecti-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Perfil PADRAO (nao o "dev"): o dev aponta para localhost:3307, endereco
+      # que dentro do container nao existe. Aqui o banco atende pelo nome do
+      # servico ("db") na porta interna 3306.
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-wecti}
+      DB_USER: ${DB_USER:-wecti}
+      DB_PASSWORD: ${DB_PASSWORD:-wecti}
+      # Sem JWT_SECRET a aplicacao nao sobe - e proposital (ver application.yml).
+      JWT_SECRET: "${JWT_SECRET:?defina JWT_SECRET no arquivo .env - gere um valor com: openssl rand -base64 48}"
+      # Origem do navegador, ou seja, o endereco do SITE - nunca o da API.
+      CORS_ALLOWED_ORIGINS: ${SITE_URL:-http://localhost:5173}
+      # Endereco embutido nos QR codes de check-in.
+      FRONTEND_URL: ${SITE_URL:-http://localhost:5173}
+      SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-true}
+      # Sem proxy/HTTPS na frente da API neste ambiente: com "framework" e sem
+      # cabecalhos X-Forwarded-*, o IP do rate limit sairia sempre igual.
+      FORWARD_HEADERS_STRATEGY: none
+      # Horarios de evento, janela do QR e no-show sao comparados com o relogio
+      # da JVM; sem isto o container roda em UTC e tudo anda 3 horas.
+      TZ: America/Sao_Paulo
+    ports:
+      - "${API_PORT_HOST:-8080}:8080"
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        # O endereco da API fica GRAVADO dentro do bundle no build. Mudar esta
+        # variavel exige refazer o build (docker compose build web).
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
+    image: wecti-web:local
+    container_name: wecti-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT_HOST:-5173}:80"
+
+volumes:
+  wecti-db-data:
